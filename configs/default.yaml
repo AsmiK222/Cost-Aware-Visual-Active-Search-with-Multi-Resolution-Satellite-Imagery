@@ -1,0 +1,29 @@
+# Project defaults (execution plan section 5.2, plus Stage 1 additions marked "added").
+tile_px: 256
+max_grid: [12, 12]
+tiers:
+  LR: {factor: 8, cost: 0.0}
+  MR: {factor: 4, cost: 1.0}
+  HR: {factor: 1, cost: 4.0}
+budget_fractions: [0.05, 0.10, 0.20, 0.30]
+target_class: vessel
+strength: 1.0
+seeds: [0, 1, 2, 3, 4]
+# Superseded by folds (docs/CHANGELOG.md, 2026-12-09); kept for reference.
+split: {train: 0.7, val: 0.1, test: 0.2, seed: 13}
+embedding: {backbone: dinov2_vits14, input_px: 224}
+
+# added: 5 folds by source image. test = test_fold, val = next fold, train = rest.
+# DOTA regions are always split "test_crossdata" (design dota_heldout).
+folds: {k: 5, test_fold: 0, seed: 13}
+
+# added: Stage 1 stub scorer (execution plan 5.5)
+stub_scorer:
+  m: {LR: 0.5, MR: 1.0, HR: 2.0}
+  s: {LR: 1.5, MR: 1.0, HR: 0.5}
+
+# added: where things live, relative to the project folder
+paths:
+  processed: data/processed
+  episodes: episodes
+  results: results
