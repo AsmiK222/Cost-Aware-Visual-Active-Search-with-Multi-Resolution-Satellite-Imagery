@@ -128,3 +128,41 @@ def grid(images, cols, pad=6, bg=(230, 230, 230)):
         r, c = divmod(k, cols)
         sheet.paste(im, (pad + c * (w + pad), pad + r * (h + pad)))
     return sheet
+
+
+def hf_ratio(tile_img, low=(0.05, 0.25), high=(0.25, 0.5)):
+    """Share of image detail at the finest scales: spectral power in the high band divided
+    by power in the mid band (radial frequency in cycles per pixel, Hann window, mean
+    removed, black pixels excluded from the mean). Enlarged (upsampled) imagery has almost
+    no power near the pixel scale, so its ratio is far below genuine imagery. Unlike the
+    Laplacian variance it is a ratio, so flat water with real sensor texture does not score
+    as blurry. Returns NaN if the tile is mostly black."""
+    rgb = np.asarray(tile_img.convert("RGB"), dtype=np.float32)
+    valid = rgb.max(axis=2) > 0
+    if valid.mean() < 0.8:
+        return float("nan")
+    g = rgb.mean(axis=2)
+    g = np.where(valid, g - g[valid].mean(), 0.0)
+    h, w = g.shape
+    win = np.outer(np.hanning(h), np.hanning(w))
+    p = np.abs(np.fft.fftshift(np.fft.fft2(g * win))) ** 2
+    fy = np.fft.fftshift(np.fft.fftfreq(h))[:, None]
+    fx = np.fft.fftshift(np.fft.fftfreq(w))[None, :]
+    r = np.sqrt(fx ** 2 + fy ** 2)
+    mid = p[(r >= low[0]) & (r < low[1])].sum()
+    hi = p[(r >= high[0]) & (r <= high[1])].sum()
+    return float(hi / mid) if mid > 0 else float("nan")
+
+
+def frac_black(tile_img):
+    """Fraction of pixels that are exactly black in every channel (no-data padding)."""
+    rgb = np.asarray(tile_img.convert("RGB"))
+    return float((rgb.max(axis=2) == 0).mean())
+
+
+def region_key(region_id):
+    """('xview', 'xview/123.tif') or ('dota', 'dota/P0001') from a region id such as
+    'xview_123_v0_r0_c0' or 'dota_P0001_v0_r0_c12'."""
+    head = region_id.rsplit("_v", 1)[0]
+    ds, stem = head.split("_", 1)
+    return ds, (f"xview/{stem}.tif" if ds == "xview" else f"{ds}/{stem}")

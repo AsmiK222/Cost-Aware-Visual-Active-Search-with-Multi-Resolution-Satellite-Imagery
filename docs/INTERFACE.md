@@ -164,7 +164,40 @@ success, steps, hr_buys, mr_buys, dataset, source_image`. Also `{policy}_summary
 found/T at 21 spend fractions) and `success_vs_spend.png` with every policy in the folder.
 Default experiment name: `{split}_fold{test_fold}`.
 
-## 9. Config (`configs/default.yaml`, plan 5.2)
+## 9. Degradation (`src/data/degrade.py`, plan 4.5 and 5.3)
+
+`degrade(hr_tile, tier, strength=1.0, seed=0, *, params, gsd_native=0.3, family=None,
+scene_seed=None) -> uint8 (h, w, 3)` at the tier's resolution (native mode: MR 64 px,
+LR 32 px for a 256 px tile).
+
+- Seeds: `tile_seed(region_id, tile_id, tier, strength, base_seed)` and
+  `scene_seed_for(region_id)` (gain and bias are shared by all tiles of a scene).
+- `params = load_params('configs/degradation.yaml')` refuses to load if the parameters were
+  edited after freezing (`python -m src.data.degrade --freeze`).
+- `tier_mode: native | fixed` in the YAML (open decision). `fixed` uses MR 1.2 m and LR 2.4 m
+  for every image; it only ever downsamples.
+- Families: `gaussian` (default) and `motion_jpeg` (shift tests); strengths 1.0, 1.5, 2.0.
+
+Cache: `data/processed/degraded/{tier_mode}_{family}_s{strength}/{tier}/{region_id}/{tile_id}.png`
+with a `manifest.json` holding the parameter hash (`scripts/build_degraded_cache.py`).
+Canonical regions only; training variants are degraded on the fly with the same function.
+
+## 10. Data tables (Stage 1)
+
+`tiles.parquet` columns: `region_id, tile_id, row, col, y_present, y_count, partial_frac,
+y_partial, px_y0, px_x0, frac_black`.
+- `partial_frac`: largest share of any vessel box whose centre is in another tile (or outside
+  the image) that lies inside this tile; `y_partial = partial_frac >= 0.10`. A typical
+  scorer-training mask for fragment negatives: `(y_present == 0) & (y_partial == 1)`.
+- `frac_black`: share of exactly black pixels (added by `export_hr_tiles.py`; NaN for tiles
+  not exported, e.g. augmentation variants).
+
+`images.parquet`: one row per source image with `fold` for every kept xView image (also those
+without regions), so scorer training can use all training-fold images without leakage.
+`tile_quality.parquet`: `frac_black, nodata_frac, sharpness, hf_ratio, brightness` per HR tile.
+`configs/exclusions.yaml`: image keys excluded by `scripts/blur_rule.py`.
+
+## 11. Config (`configs/default.yaml`, plan 5.2)
 
 As in the plan, plus `folds` (k, test_fold, seed), `stub_scorer` (m, s) and `paths`
 (processed, episodes, results).

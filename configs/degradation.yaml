@@ -1,0 +1,30 @@
+# Degradation model (execution plan 4.5). Literature defaults until (and unless) fitted on
+# WorldStrat. Freeze with:  python -m src.data.degrade --freeze   (writes version_hash).
+# Changing any value after M1 needs a CHANGELOG entry and a rebuilt cache.
+
+# How MR/LR resolution is defined (open decision, CHANGELOG 2026-12-11 b):
+#   native: factor fixed per tier (MR 4, LR 8) relative to each image's native GSD
+#   fixed : MR and LR always have the same ground resolution (MR 1.2 m, LR 2.4 m);
+#           factor = target_gsd / native_gsd, never below 1 (never upsample)
+tier_mode: native
+native_factor: {MR: 4, LR: 8}
+fixed_gsd_m: {MR: 1.2, LR: 2.4}
+
+# Default family: Gaussian PSF + area resampling + noise + gain/bias
+gaussian:
+  blur_ratio: 1.0          # PSF sigma = strength * blur_ratio * 0.5 * factor (in HR pixels)
+  noise_additive_var: 4.0  # noise variance = strength^2 * (a + b * signal), signal in 0-255
+  noise_signal_coeff: 0.05
+  gain_range: [0.95, 1.05] # per-scene radiometric shift (not scaled by strength)
+  bias_range: [-5.0, 5.0]
+
+# Shift-test family: motion blur + JPEG compression (+ the same noise)
+motion_jpeg:
+  motion_len_per_factor: 0.75   # line kernel length = strength * this * factor (HR pixels)
+  jpeg_quality: [40, 70]        # sampled per tile; lower with higher strength
+  noise_additive_var: 4.0
+  noise_signal_coeff: 0.05
+
+strengths: [1.0, 1.5, 2.0]
+source: "literature defaults (not fitted); see DATA.md"
+version_hash: null

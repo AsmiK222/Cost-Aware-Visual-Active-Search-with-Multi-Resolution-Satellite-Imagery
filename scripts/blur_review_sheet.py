@@ -26,10 +26,10 @@ def main():
     a = ap.parse_args()
 
     P = pathlib.Path(a.processed)
-    R = pd.read_parquet(P / "regions.parquet")
     Q = pd.read_parquet(P / "tile_quality.parquet")
-    R = R[R["variant"] == 0]
-    q = Q.merge(R[["region_id", "dataset", "source_image"]], on="region_id")
+    Q = Q[Q["region_id"].str.contains("_v0_")]
+    keys = Q["region_id"].map(tl.region_key)
+    q = Q.assign(dataset=[k[0] for k in keys], source_image=[k[1] for k in keys])
     q = q[q["dataset"] == a.dataset]
     img = q.groupby("source_image")["sharpness"].quantile(0.75)
     if a.images:

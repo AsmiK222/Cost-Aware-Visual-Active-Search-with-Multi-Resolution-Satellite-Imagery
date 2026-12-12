@@ -10,6 +10,7 @@ Usage (from the project folder):
     python scripts/export_hr_tiles.py
 """
 import argparse
+import json
 import pathlib
 import shutil
 import time
@@ -28,6 +29,9 @@ def main():
     ap.add_argument("--tile", type=int, default=256)
     ap.add_argument("--dry-run", action="store_true", help="estimate tiles and disk use, write nothing")
     ap.add_argument("--sample-for-estimate", type=int, default=40)
+    ap.add_argument("--overwrite", action="store_true", help="delete tiles_hr and export again")
+    ap.add_argument("--adopt", action="store_true",
+                    help="accept existing tiles (from before manifests existed) as matching this build")
     a = ap.parse_args()
 
     P = pathlib.Path(a.processed)
@@ -58,6 +62,21 @@ def main():
     print(f"estimated size: {n_total * avg / 1e9:.1f} GB (avg {avg / 1e3:.0f} KB per tile) | free on disk: {free / 1e9:.1f} GB")
     if a.dry_run:
         return
+    geom = json.loads((P / "regions_summary.json").read_text()).get("geometry_id", "unknown")
+    man = out / "manifest.json"
+    has_tiles = out.exists() and any(out.iterdir())
+    if a.overwrite and out.exists():
+        print("deleting old tiles_hr ...")
+        shutil.rmtree(out)
+    elif man.exists():
+        old = json.loads(man.read_text()).get("geometry_id")
+        if old != geom:
+            raise SystemExit(f"tiles_hr was exported for geometry {old}, but regions are now {geom}. "
+                             f"Rerun with --overwrite so no stale tiles are reused.")
+    elif has_tiles and not a.adopt:
+        raise SystemExit("tiles_hr has tiles but no manifest (exported before this check existed). If the "
+                         "regions were rebuilt with the SAME settings, rerun with --adopt; otherwise --overwrite.")
+    out.mkdir(parents=True, exist_ok=True)
     if n_total * avg * 1.1 > free:
         raise SystemExit("Not enough free disk space for the export. Free some space first.")
 
@@ -86,20 +105,39 @@ def main():
     print(f"done. tiles on disk: {written:,} (expected at least {n_total:,})")
 
     Q = pd.DataFrame(quality)
-    Q.to_parquet(P / "tile_quality.parquet", index=False)
-    report_quality(Q, R)
+    Q["geometry_id"] = geom
+    # keep measurements of regions dropped from this build (e.g. excluded images), so rules
+    # such as blur_rule.py can always see the full set for this geometry
+    qf = P / "tile_quality.parquet"
+    if qf.exists():
+        old = pd.read_parquet(qf)
+        if "geometry_id" in old.columns:
+            old = old[(old["geometry_id"] == geom) & ~old["region_id"].isin(set(Q["region_id"]))]
+            Q = pd.concat([Q, old], ignore_index=True)
+    Q.to_parquet(qf, index=False)
+    man.write_text(json.dumps({"geometry_id": geom, "tiles": int(written)}, indent=2))
+
+    # frac_black into tiles.parquet (NaN for tiles that were not exported, e.g. variants)
+    T_all = pd.read_parquet(P / "tiles.parquet").drop(columns=["frac_black"], errors="ignore")
+    T_all = T_all.merge(Q[["region_id", "tile_id", "frac_black"]], on=["region_id", "tile_id"], how="left")
+    T_all.to_parquet(P / "tiles.parquet", index=False)
+    print("tiles.parquet: frac_black column added")
+    report_quality(Q[Q["region_id"].isin(set(R["region_id"]))], R)
 
 
 def tile_quality(tile_img):
-    """nodata_frac: share of (near-)black pixels; sharpness: variance of the Laplacian of
-    the grey image (low = blurry); brightness: mean grey level 0-255."""
+    """frac_black: share of exactly black pixels (no-data padding); nodata_frac: share of
+    near-black pixels (<= 2, also catches very dark water); sharpness: variance of the
+    Laplacian (content-dependent); hf_ratio: high/mid spectral power (blur measure used by
+    the objective blur rule); brightness: mean grey level 0-255."""
     g = np.asarray(tile_img.convert("L"), dtype=np.float32)
     rgb = np.asarray(tile_img)
     nodata = float((rgb.max(axis=2) <= 2).mean())
     lap = (-4 * g[1:-1, 1:-1] + g[:-2, 1:-1] + g[2:, 1:-1] + g[1:-1, :-2] + g[1:-1, 2:])
     valid = (rgb.max(axis=2) > 2)[1:-1, 1:-1]
     sharp = float(lap[valid].var()) if valid.mean() > 0.2 else float("nan")
-    return dict(nodata_frac=round(nodata, 4), sharpness=round(sharp, 2), brightness=round(float(g.mean()), 1))
+    return dict(frac_black=round(tl.frac_black(tile_img), 4), nodata_frac=round(nodata, 4), sharpness=round(sharp, 2),
+                hf_ratio=round(tl.hf_ratio(tile_img), 5), brightness=round(float(g.mean()), 1))
 
 
 def report_quality(Q, R):

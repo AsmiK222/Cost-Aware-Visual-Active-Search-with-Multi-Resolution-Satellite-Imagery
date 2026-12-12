@@ -6,6 +6,85 @@ model is trained, and must not be revisited after results are seen.
 
 ---
 
+## 2026-12-12 (e): Blur rule revised (v1 over-flagged), before any model result on DOTA
+
+**Status:** proposed by P1; **needs P2's approval before it is applied.**
+
+**What happened:** rule v1 (threshold = 1st percentile of xView image scores, 0.2025) flagged
+21 of the 52 DOTA test images. xView keeps raw sensor texture (median score 2.10), while
+Google Earth imagery is smoothed and compressed, so v1 mostly measured the processing
+pipeline, not enlargement. The DOTA scores show a clear cluster of 11 images at 0.018 to 0.063
+(including P1426 to P1429, seen enlarged by eye), a gap of about 2x, then a continuum from
+0.134 upward that mixes flagged and kept images (e.g. P2704 0.134 flagged, P2678 0.216 kept).
+
+**Rule v2:** same image score (90th percentile of tile hf_ratio, tiles at most 20 % black);
+threshold = **0.25 x the median DOTA image score** (an outlier rule within the dataset, as
+for the earlier sharpness flag). Expected to flag the clear cluster only; to be confirmed by
+running `blur_rule.py` (report mode) and the review sheet before `--write`.
+
+**Why this is still a clean decision:** no model has been evaluated on DOTA. The only DOTA
+numbers computed so far are the Random and Oracle reference policies, which use no image
+content and carry no information about which images favour any method. v1's output is kept
+in this log; both versions are reported in the write-up.
+
+**Tooling:** `tile_quality.parquet` now keeps the measurements of excluded images (tagged
+with `geometry_id`), so the rule always sees the full image set; `blur_rule.py` refuses a
+quality file without a `geometry_id`; `blur_review_sheet.py` can show excluded images.
+
+---
+
+## 2026-12-11 (d): Team decisions after P2's review
+
+**Status:** P1 and P2 agree; P3 and P4 to confirm. All decided from data only, before any DOTA result.
+
+1. **Resolution.** Proposal (P2): a **common 0.3 m HR grid**: DOTA images finer than 0.3 m are
+   downsampled to 0.3 m (`--mode down_to`), never upsampled. Only 2 of the 101 DOTA test images
+   are coarser than 0.3 m (both 0.4 to 0.5 m); with `--gsd-max 0.3` they are dropped. Then HR,
+   MR (1.2 m) and LR (2.4 m) and the tile footprint (77 m) are identical on both datasets, and
+   `tier_mode` native and fixed give the same result. **Cost:** downsampling shrinks the fine
+   DOTA images, so fewer windows qualify: about 54 test images instead of 101 (feasibility,
+   relaxed rule). Still above 25. To confirm with `feasibility.py --mode down_to --gsd-max 0.3`.
+2. **Blur exclusions: objective rule** (`scripts/blur_rule.py`), fixed now:
+   image score = 90th percentile over its tiles (frac_black <= 0.2) of hf_ratio (spectral power
+   at 0.25 to 0.5 cycles/px over power at 0.05 to 0.25 cycles/px); threshold = 1st percentile of
+   the xView image scores; DOTA images below it are excluded (`configs/exclusions.yaml`). Computed
+   on the tiles of the build that will be evaluated. The earlier Laplacian measure is not used:
+   it scored crisp calm-water images (e.g. P2285) as blurry. Known limit: mild (about 2x)
+   enlargement can pass the rule.
+3. **Labels:** centre rule kept. New tile columns `partial_frac` (largest share of any vessel
+   box centred in another tile, exact polygon clipping) and `y_partial` (partial_frac >= 0.10),
+   so P2 can mask fragment tiles in scorer training.
+4. **Black borders kept.** New tile column `frac_black` (share of exactly black pixels),
+   written by `export_hr_tiles.py`. P2 normalises contrast on non-black pixels (same definition).
+5. **Folds:** every kept xView image gets a fold in `images.parquet` (not only images with
+   regions); regions inherit their image's fold; region folds are unchanged.
+6. **DOTA evaluation model (open, P3 to weigh in).** (A) Proposed: evaluate each of the 5 CV
+   fold models on all DOTA regions and report the mean, with a bootstrap over DOTA images and the
+   spread across folds. No extra training; every model was tuned without DOTA. (B) Alternative:
+   one model per method and seed trained on all xView folds with the CV-chosen settings. Uses
+   25 % more data, costs one extra training run per method and seed. If both are run, A is the
+   primary result.
+7. **Counts clarified:** 106 DOTA regions come from 101 images because 5 images are wide enough
+   for two side-by-side 12-tile windows (P1387, P1426, P1427, P2758, P2759).
+8. **Safety:** `regions_summary.json` records a `geometry_id`; `export_hr_tiles.py` refuses to
+   reuse tiles exported for a different geometry (`--overwrite` to rebuild).
+
+---
+
+## 2026-12-11 (c): Week 4 degradation model, literature defaults
+
+**Status:** implemented; to freeze at M1 after the tier-mode decision.
+- `degrade()` follows plan 4.5: Gaussian PSF (sigma = strength x blur_ratio x 0.5 x factor),
+  area resampling, per-scene gain [0.95, 1.05] and bias [-5, 5], noise variance
+  strength^2 x (4 + 0.05 x signal). Shift family: motion blur + JPEG (quality 40 to 70).
+- **Not fitted on WorldStrat** (not downloaded). Parameters are literature defaults; reports
+  must say so. Fitting remains optional and would only change `blur_ratio` and the noise terms.
+- `tier_mode` switch (`native` or `fixed`) so the open decision needs no code change. The
+  cache folder name records the mode.
+- Gain and bias are per scene, not per tile, so tiles of one region share a radiometric shift.
+
+---
+
 ## 2026-12-11 (b): Open decisions from the week 3 checks, to settle before M1
 
 **Status:** open, for kickoff. All are decided from data inspection only, before any training.

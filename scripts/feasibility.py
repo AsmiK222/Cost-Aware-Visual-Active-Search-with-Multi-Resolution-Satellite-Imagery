@@ -20,8 +20,11 @@ import regionlib as rl
 CV_TRIGGER = 25  # fixed in docs/CHANGELOG.md; do not change after seeing results
 
 
+EXCLUDE = set()
+
+
 def run(images, rule, gsd_max, mode, tile=256, grid=12):
-    kept, dropped = rl.resolve_gsd(images, gsd_max=gsd_max, mode=mode)
+    kept, dropped = rl.resolve_gsd(images, gsd_max=gsd_max, mode=mode, exclude=EXCLUDE)
     regs, _ = rl.build_regions(kept, tile=tile, grid=grid, rule=rule)
     folds = rl.assign_folds(regs)
     return kept, dropped, regs, folds
@@ -50,8 +53,15 @@ def main():
     ap.add_argument("--sizes", default="data/processed/image_sizes.csv")
     ap.add_argument("--vessel-ids", default="40,41,42,44,45,47,49,50,51,52")
     ap.add_argument("--gsd-max", type=float, default=0.5, help="default DOTA GSD limit (m)")
+    ap.add_argument("--mode", choices=["native", "down_to"], default="native",
+                    help="resolution mode for sections 2-4 (down_to = common 0.3 m HR grid)")
+    ap.add_argument("--exclude", default="configs/exclusions.yaml")
     a = ap.parse_args()
 
+    from build_regions import load_exclusions
+    EXCLUDE.update(load_exclusions(a.exclude))
+    if EXCLUDE:
+        print(f"excluding {len(EXCLUDE)} images listed in {a.exclude}")
     vids = {int(x) for x in a.vessel_ids.split(",")}
     xv, xmeta = rl.load_xview(a.xview, vids, a.sizes)
     images = list(xv)
@@ -87,8 +97,8 @@ def main():
                       f" {len(di):>5}/{nreg(regs, 'dota'):<7} | {len(t_x):>8}/{len(t_d):<9}")
 
     # ------------------------------------------------------------ 2. designs, default config
-    kept, dropped, regs, folds = run(images, rl.RELAXED, a.gsd_max, "native")
-    print(f"\n2. EVALUATION DESIGNS  (relaxed 3/40%, DOTA gsd <= {a.gsd_max} m, native tiers)")
+    kept, dropped, regs, folds = run(images, rl.RELAXED, a.gsd_max, a.mode)
+    print(f"\n2. EVALUATION DESIGNS  (relaxed 3/40%, DOTA gsd <= {a.gsd_max} m, mode {a.mode})")
     if dropped:
         print(f"   DOTA images dropped by GSD policy: {dropped}")
     xi, di = imgs(regs, "xview"), imgs(regs, "dota")
@@ -128,7 +138,7 @@ def main():
                   f" missing gsd)  {gs}")
         gfoot = sorted(r["tile_ground_m"] for r in regs if r["dataset"] == "dota" and r["variant"] == 0)
         if gfoot:
-            print(f"   Tile ground footprint, DOTA regions (native tiers): median {np.median(gfoot):.0f} m,"
+            print(f"   Tile ground footprint, DOTA regions ({a.mode}): median {np.median(gfoot):.0f} m,"
                   f" range {gfoot[0]:.0f}-{gfoot[-1]:.0f} m   (xView: {256 * rl.XVIEW_GSD:.0f} m)")
         print("   Hold-out-by-source is only trustworthy if 'unknown' is small and sources look consistent.")
 

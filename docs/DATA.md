@@ -76,6 +76,12 @@ source image (seed 13), design `dota_heldout`, 4 grid offsets for training augme
 | test (rotated over 5 folds for the final evaluation) | 18 | 0 |
 | test_crossdata | 0 | 101 |
 
+**106 regions from 101 DOTA images:** five images (P1387, P1426, P1427, P2758, P2759) are wide
+enough for two side-by-side 12-tile windows.
+
+**DOTA resolution:** of the 101 test images, 99 are at or finer than 0.3 m and 2 are 0.4 to
+0.5 m. See CHANGELOG (d) for the common 0.3 m grid proposal.
+
 **Label rule:** a tile is positive if at least one vessel box centre lies inside it.
 Large ships that span several tiles count only in their centre tile (open question, see
 CHANGELOG).
@@ -122,7 +128,15 @@ small isolated boats almost disappear at LR on xView (2.4 m). Tier factors 4 and
 With native tiers DOTA's LR is 0.8 to 3.3 m (median about 1.4 m), finer than xView's 2.4 m,
 so the DOTA test is easier at LR. See CHANGELOG for the fixed-resolution-tier option.
 
-## 7. Files
+## 7. Degradation (week 4)
+
+MR and LR tiles are simulated with `src/data/degrade.py` from the HR tiles, using
+literature default parameters (not fitted on real image pairs). Visual check:
+`results/stage1/degradation_grid_{native,fixed}_seed1.png`. Cache:
+`data/processed/degraded/`. Novelty check and the visual active search protocol summary:
+`docs/GATE0.md`.
+
+## 8. Files
 
 | File | Contents |
 |---|---|

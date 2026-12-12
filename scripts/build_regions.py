@@ -20,6 +20,20 @@ import regionlib as rl
 OFFSETS = {1: [(0, 0)], 4: [(0, 0), (0, 128), (128, 0), (128, 128)]}
 
 
+def load_exclusions(path):
+    """Image keys from every list in the YAML (e.g. {dota_blur: [dota/P1427, ...]})."""
+    import yaml
+    p = pathlib.Path(path)
+    if not p.exists():
+        return set()
+    data = yaml.safe_load(p.read_text()) or {}
+    keys = set()
+    for v in data.values():
+        if isinstance(v, list):
+            keys.update(str(x) for x in v)
+    return keys
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--xview", required=True)
@@ -38,6 +52,8 @@ def main():
     ap.add_argument("--design", choices=["dota_heldout", "pooled"], default="dota_heldout",
                     help="dota_heldout (S2): DOTA is a cross-dataset test only, never trained on. "
                          "pooled (S3): DOTA shares the xView folds.")
+    ap.add_argument("--exclude", default="configs/exclusions.yaml",
+                    help="YAML of image keys to drop (e.g. the blur rule output); ignored if missing")
     ap.add_argument("--out", default="data/processed")
     a = ap.parse_args()
 
@@ -46,10 +62,15 @@ def main():
     if a.dota:
         images += rl.load_dota(a.dota)[0]
 
-    kept, dropped = rl.resolve_gsd(images, gsd_max=a.gsd_max, mode=a.mode)
+    excluded = load_exclusions(a.exclude)
+    kept, dropped = rl.resolve_gsd(images, gsd_max=a.gsd_max, mode=a.mode, exclude=excluded)
     rule = rl.RELAXED if a.rule == "relaxed" else rl.STRICT
     regs, tiles = rl.build_regions(kept, tile=a.tile, grid=a.grid, rule=rule, offsets=OFFSETS[a.offsets])
-    fold_of = rl.assign_folds(regs, k=a.folds, seed=a.seed)
+    # every kept xView image gets a fold (scorer training may use images without regions)
+    xview_keys = [im.key for im, _, _ in kept if im.dataset == "xview"]
+    fold_of = rl.assign_folds_all(regs, xview_keys, k=a.folds, seed=a.seed)
+    geom = rl.geometry_id(tile=a.tile, grid=a.grid, rule=a.rule, gsd_max=a.gsd_max, mode=a.mode,
+                          offsets=a.offsets, vessel_ids=sorted(vids), partial_min=rl.PARTIAL_MIN)
 
     R = pd.DataFrame(regs)
     if R.empty:
@@ -68,6 +89,7 @@ def main():
 
     # integrity checks
     assert R.groupby("source_image")["fold"].nunique().max() == 1, "an image is in two folds"
+    assert (R["fold"] == R["source_image"].map(I.set_index("source_image")["fold"])).all(), "region fold != image fold"
     assert R["region_id"].is_unique, "duplicate region ids"
     pos = T.groupby("region_id")["y_present"].sum()
     assert (pos.reindex(R["region_id"]).to_numpy() == R["n_target_tiles"].to_numpy()).all(), "tile labels disagree"
@@ -80,11 +102,16 @@ def main():
 
     canon = R[R["variant"] == 0]
     summary = {
+        "geometry_id": geom,
+        "excluded_images": sorted(excluded),
         "settings": vars(a),
         "dropped_by_gsd_policy": dropped,
         "canonical_regions": int(len(canon)),
         "augmentation_variants": int((R["variant"] > 0).sum()),
         "strict_subset_regions": int(canon["strict"].sum()),
+        "xview_images_with_fold": int(I[(I["dataset"] == "xview") & I["fold"].notna()].shape[0]),
+        "tiles_with_fragment": int(T["y_partial"].sum()),
+        "negative_tiles_with_fragment": int(((T["y_present"] == 0) & (T["y_partial"] == 1)).sum()),
         "per_fold": {int(f): {"images": int(g["source_image"].nunique()), "regions": int(len(g)),
                               "by_dataset": g.groupby("dataset")["source_image"].nunique().to_dict()}
                      for f, g in canon.groupby("fold")},
@@ -93,7 +120,9 @@ def main():
 
     print(f"canonical regions: {len(canon)}  | augmentation variants: {summary['augmentation_variants']}"
           f"  | strict subset: {summary['strict_subset_regions']}")
-    print(f"design: {a.design}")
+    print(f"design: {a.design} | mode: {a.mode} | geometry_id: {geom} | excluded images: {len(excluded)}")
+    print(f"xView images with a fold: {summary['xview_images_with_fold']} | "
+          f"negative tiles holding a fragment (y_partial): {summary['negative_tiles_with_fragment']}")
     print(canon.groupby(["split", "dataset"])["source_image"].nunique().unstack(fill_value=0).to_string())
     print(f"written: {out / 'regions.parquet'}, tiles.parquet, images.parquet, regions_summary.json")
 
