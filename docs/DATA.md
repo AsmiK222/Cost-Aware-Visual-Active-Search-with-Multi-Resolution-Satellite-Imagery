@@ -1,6 +1,6 @@
 # DATA.md: datasets, provenance and the Stage 1 data base
 
-Owner: P1. Last updated: 11 December 2026. Numbers come from `scripts/verify_xview.py`,
+Owner: P1. Last updated: 13 December 2026. Numbers come from `scripts/verify_xview.py`,
 `feasibility.py`, `build_regions.py`, `spot_check.py` and `export_hr_tiles.py`.
 
 **All lower-resolution data in this project is simulated** from the high-resolution
@@ -15,10 +15,10 @@ images. No real multi-sensor imagery is used for MR or LR.
 | Official source | challenge.xviewdataset.org (registration, Data Use Agreement accepted) |
 | Licence | CC BY-NC-SA 4.0 (stated on the official download page) |
 | Where we got the files | Kaggle mirror `hassanmojab/xview-dataset`, Version 1. The official download server returned HTTP 503 on 8 December 2026 (`api-main.xviewdataset.org/download`), and the old CloudFront link returned 403. |
-| Mirror check | 846 training TIFs (matches the official count), `xView_train.geojson` 372 MB, every image readable. Official SHA1 for `train_images.zip`: `dce357ce3e7fff6ee28107e9211b793054979166` (fill in the result of `certutil` if the zip is checked). |
+| Mirror check | 846 training TIFs (matches the official count), `xView_train.geojson` 372 MB, every image readable. The official SHA1 for `train_images.zip` (`dce357ce3e7fff6ee28107e9211b793054979166`) **cannot be checked**: the mirror serves the images already unpacked, not the original zip. Instead, the SHA256 of every TIF we use is recorded in `results/stage1/xview_sha256.csv`, so teammates can check that their copies match ours. |
 | Imagery | WorldView-3, 0.3 m, RGB uint8, scenes 2,426 to 3,325 px high and 2,576 to 5,121 px wide |
 | Boxes | 601,937 in the training geojson |
-| Target class | Vessels, type_ids 40, 41, 42, 44, 45, 47, 49, 50, 51, 52 (Maritime Vessel, Motorboat, Sailboat, Tugboat, Barge, Fishing Vessel, Ferry, Yacht, Container Ship, Oil Tanker). **To confirm against the official FORMAT tab.** |
+| Target class | Vessels, type_ids 40, 41, 42, 44, 45, 47, 49, 50, 51, 52 (Maritime Vessel, Motorboat, Sailboat, Tugboat, Barge, Fishing Vessel, Ferry, Yacht, Container Ship, Oil Tanker). Confirmed against the type_id-to-name mapping in Ultralytics' `xView.yaml` (type_ids 40-52 map to these ten names; 43, 46 and 48 are not used). The official FORMAT tab could not be reached (server down), so this is a cross-check against a widely used third-party mapping, not the official page. |
 | Vessel boxes | 5,141 in 160 images; 5,032 used in 159 images after cleaning |
 
 **Known quirks and how we handle them**
@@ -36,7 +36,7 @@ images. No real multi-sensor imagery is used for MR or LR.
 | Item | Value |
 |---|---|
 | Source | captain-whu.github.io/DOTA (Google Drive), v1.0 |
-| Terms | Academic, non-commercial use; imagery from Google Earth and Chinese satellites. **Paste the exact terms text from the site here.** |
+| Terms | Academic use only; commercial use of the images and annotations is prohibited. Google Earth images must also follow Google Earth's terms of use, and work using DOTA should cite it (Xia et al., CVPR 2018). Source: the usage-licence section of the DOTA site (captain-whu.github.io/DOTA), as reproduced on the torchgeo/dota dataset card. Every ship in our DOTA regions comes from GoogleEarth images, so the Google Earth terms apply to all DOTA data we use. **Practical rule:** DOTA and xView tiles and caches are shared only inside the team (private drive), never in the public GitHub repo. Small illustrative figures (for example `blur_zoom_dota.png`) are kept, as is usual in academic papers. |
 | Used | train (1,411) and val (458) images; official `labelTxt-v1.0` oriented boxes with `imagesource` and `gsd` headers |
 | Not used | test images (no public labels), v1.5 labels, horizontal-box labels |
 | Ships | 37,028 ship boxes in 434 images |

@@ -1,8 +1,10 @@
 # Gate 0: novelty check (P1's angle) and visual active search protocol
 
-Searched 11 December 2026 by P1, with web search over arXiv, CVF, AAMAS, NSF-PAR and
-related pages. **Limitation:** Google Scholar's "Cited by" list was not checked directly.
-Someone should still open it for the WACV paper and skim titles from 2024 to 2026.
+Searched 11 December 2026 by P1, and again on 13 December 2026, with web search over arXiv,
+CVF, AAMAS, NSF-PAR and related pages. The second search found two more relevant papers
+(CrossSO and EvoSearch, both from Wuhan University; added to the table below). **Limitation:**
+Google Scholar's "Cited by" list still has to be opened by hand in a browser for the WACV paper
+and for GeoDIVE (to-do: P1, before the write-up; record the date and anything new here).
 
 ## Verdict: passes with caveats
 
@@ -20,18 +22,26 @@ works each have one or two of our ingredients, never all of them together:
 | Efficient object detection in large images, WACV 2020 (Uzkent et al.) | no (one-shot) | yes | yes (HR imagery is costly) | RL | picks resolution per patch up front, no sequential search |
 | Scale-aware recognition under resource constraints, 2024 (arXiv 2411.00210) | budgeted | yes (LR vs HR models) | yes | learned | recognition, not search |
 | Zoom-in multimodal agents for ultra-high-resolution remote sensing: **GeoEyes** (2026, arXiv 2602.14201), ZoomEarth (CVPR 2026), GeoVista (2026) | yes (multi-turn zooming) | yes (where to zoom in) | no: cost is model compute and tool calls | **RL** (GRPO) rewarding evidence gain | visual question answering with an MLLM, not budgeted search for many targets with paid imagery. **Cite: RL-learned zooming on satellite imagery is not new.** |
+| **CrossSO**, "Observe Less, Understand More", ACM MM 2026 (Xie, ..., Xia, Wang; arXiv 2604.11415) | no: one decision per scene | yes, but two tiers only (10 m Sentinel-2 LR, 1 m NAIP HR) | yes in spirit: HR acquisition is the cost, measured as the share of HR area requested | learned tile scorer with a threshold, **not RL** | recognition and retrieval of land-use concepts, not search for targets; one-shot selection; unobserved tiles are filled in by prediction. **Cite: cost-aware choice of which tiles to buy at HR is not new.** |
+| **EvoSearch**, 2026 (Xie, ..., Xia, Wang; arXiv 2611.32214) | yes (wide-area search, multi-step) | yes, two tiers (LR overview, on-demand HR patches) | partly: HR acquisitions and steps are counted; the headline cost is pixels processed | VLM agent trained with DPO on branch preferences, not reward-based RL | answers spatial-relational queries ("ponds near pools") on its own GeoSearchBench, no vessels, no xView/DOTA. **Closest in setting after GeoDIVE: cite and distinguish.** |
 | Nonmyopic multifidelity active search, ICML 2021 (Nguyen, Modiri, Garnett) | yes | yes (fidelity) | yes | Bayesian policy, not learned from images | non-visual; our key baseline |
 
 **What we can still claim:** a learned, budget-aware value of information for paid
 resolution upgrades, inside a sequential visual search with a multi-fidelity belief, on
 satellite tiles. **What we must not claim:** that resolution-aware or cost-aware
-geospatial search is new (GeoDIVE, Uzkent et al. and the scale-aware paper all do parts of
-it), or that learning *where to zoom* with RL on remote-sensing imagery is new (GeoEyes,
+geospatial search is new (GeoDIVE, EvoSearch, CrossSO, Uzkent et al. and the scale-aware
+paper all do parts of it), that buying high resolution only where it pays off is new
+(CrossSO, EvoSearch), or that learning *where to zoom* with RL on remote-sensing imagery is new (GeoEyes,
 ZoomEarth, GeoVista).
 
-**Caveats (agreed with P2):** the claim rests on the combination (sequential search for many
-targets + paid imagery tiers + learned VOI + multi-fidelity belief), not on any one part; and
-the Google Scholar "Cited by" list has not yet been checked by hand.
+**Caveats (agreed with P2; updated 13 December 2026):** the claim rests on the combination
+(sequential search for as many targets as possible + three paid imagery tiers with an MR
+step + learned VOI + multi-fidelity belief + RL with a search reward), not on any one part.
+The 13 December search narrowed the gap: EvoSearch already does sequential geospatial search
+with an LR overview and costed HR patches. As far as the paper describes, it has no intermediate
+paid tier, no reward for finding many targets under a hard imagery budget and no explicit
+value-of-information module. The write-up should name EvoSearch and CrossSO next to GeoDIVE in the introduction.
+The Google Scholar "Cited by" list has still not been checked by hand.
 
 **Action for the write-up:** add GeoDIVE and Cost-Aware Diffusion Active Search to the
 related-work table (columns: sequential, budgeted, multi-resolution, learned, spatial,
@@ -48,7 +58,7 @@ learn a policy with RL over a fused multi-fidelity belief.
 | Budget | C in {25, 50, 75} on xView | fraction of the cost of buying HR everywhere |
 | Query cost | unit cost, or (in the main results) Manhattan distance between cells | MR 1, HR 4 |
 | Metric | ANT, average number of targets found | AUSC, success, cost per target |
-| Data | xView (about 3,000 px images; classes small car and building); DOTA rescaled to 1,200 x 1,200 | xView vessels; DOTA ships at native GSD |
+| Data | xView (about 3,000 px images; classes small car and building); DOTA rescaled to 1,200 x 1,200 | xView vessels; DOTA ships on the common 0.3 m grid (CHANGELOG (d)); 44-image primary set and 52-image sensitivity set |
 | Split | xView 67 % train, 33 % test | 5 folds by image |
 | Baselines | random search, greedy classification, greedy selection (Uzkent and Ermon), active learning, conventional active search | Random, OneShotTopK, ThresholdRule, GreedyVOI, multifidelity active search, HR-only PPO |
 | Code | github.com/anindyasarkarIITH/VAS | |
