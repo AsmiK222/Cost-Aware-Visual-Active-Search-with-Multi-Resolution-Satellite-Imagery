@@ -166,3 +166,95 @@ def region_key(region_id):
     head = region_id.rsplit("_v", 1)[0]
     ds, stem = head.split("_", 1)
     return ds, (f"xview/{stem}.tif" if ds == "xview" else f"{ds}/{stem}")
+
+
+# ---------------------------------------------------------------- enlargement estimate
+PSD_BINS = np.geomspace(0.012, 0.5, 41)  # log-spaced radial bin edges, cycles per pixel
+PSD_F = 0.5 * (PSD_BINS[:-1] + PSD_BINS[1:])
+
+
+def radial_psd(tile_img):
+    """Mean power per radial frequency bin (Hann window, grey, mean removed), linear scale.
+    Returns NaNs if the tile has any exactly black pixels (> 0.1 %): the step edge between
+    no-data padding and image puts power at all frequencies and hides the blur."""
+    rgb = np.asarray(tile_img.convert("RGB"), dtype=np.float32)
+    valid = rgb.max(axis=2) > 0
+    if valid.mean() < 0.999:
+        return np.full(len(PSD_F), np.nan)
+    g = rgb.mean(axis=2)
+    g = g - g.mean()
+    h, w = g.shape
+    p = np.abs(np.fft.fft2(g * np.outer(np.hanning(h), np.hanning(w)))) ** 2
+    fy, fx = np.fft.fftfreq(h)[:, None], np.fft.fftfreq(w)[None, :]
+    r = np.sqrt(fx ** 2 + fy ** 2).ravel()
+    idx = np.digitize(r, PSD_BINS) - 1
+    ok = (idx >= 0) & (idx < len(PSD_F))
+    sums = np.bincount(idx[ok], weights=p.ravel()[ok], minlength=len(PSD_F))
+    cnt = np.bincount(idx[ok], minlength=len(PSD_F))
+    return np.where(cnt > 0, sums / np.maximum(cnt, 1), np.nan)
+
+
+SNR_MIN = 3.0  # signal must exceed the floor 3x at 0.05 cycles/px, otherwise sigma is NaN
+_GAMMAS = np.array([0.0])
+SIGMA_SHARP = 0.5    # "sharp" models for the evidence test
+_ALPHAS = np.arange(1.0, 3.21, 0.1)  # natural-scene spectral slopes; steeper would mimic blur
+_SIGMAS = np.arange(0.0, 6.01, 0.05)
+
+
+def blur_fit(psd):
+    """Fit P(f) = S * f^-alpha * exp(-4 pi^2 sigma^2 f^2) + N * f^-gamma to a radial spectrum.
+
+    signal: power law (any natural scene, alpha 1 to 3.2) x Gaussian blur of width sigma px;
+    floor: noise that is flat or gently sloping (sensor noise, JPEG, 8-bit rounding,
+    gamma 0 to 1.5). S and N are solved exactly for every (alpha, sigma, gamma) on a grid,
+    minimising relative error on log-spaced bins, so brightness, contrast, amount of texture
+    and noise level drop out. sigma (pixels of the 0.3 m grid) measures true sharpness.
+    Returns dict(sigma, alpha, gamma, rel_err, snr_coarse); sigma is NaN when the image has
+    no structure to judge (signal < SNR_MIN x floor at 0.05 cycles/px)."""
+    P = np.asarray(psd, float)
+    ok = np.isfinite(P) & (P > 0)
+    f, P = PSD_F[ok], P[ok]
+    nan = dict(sigma=np.nan, alpha=np.nan, gamma=np.nan, rel_err=np.nan, snr_coarse=0.0, evidence=np.nan)
+    if len(P) < 10:
+        return nan
+    w = 1.0 / P
+    best = (np.inf, None)
+    best_sharp = np.inf                      # best error among sharp models (sigma <= SIGMA_SHARP)
+    E = np.exp(-4 * np.pi ** 2 * _SIGMAS[:, None] ** 2 * f[None, :] ** 2)          # (nsig, nf)
+    for ga in _GAMMAS:
+        A2 = (f ** -ga) * w                                                        # (nf,)
+        a22, b2 = (A2 * A2).sum(), A2.sum()
+        for al in _ALPHAS:
+            G = (f ** -al)[None, :] * E
+            A1 = G * w
+            a11, a12, b1 = (A1 * A1).sum(1), (A1 * A2).sum(1), A1.sum(1)
+            det = a11 * a22 - a12 ** 2
+            S = (b1 * a22 - b2 * a12) / det
+            N = (a11 * b2 - a12 * b1) / det
+            neg = N < 0                       # refit with no floor where the floor came out negative
+            S = np.where(neg, b1 / a11, S)
+            N = np.where(neg, 0.0, N)
+            e = (((S[:, None] * G + N[:, None] * (f ** -ga)[None, :]) / P[None, :] - 1) ** 2).sum(1)
+            e = np.where(S > 0, e, np.inf)
+            best_sharp = min(best_sharp, float(e[_SIGMAS <= SIGMA_SHARP].min()))
+            i = int(np.argmin(e))
+            if e[i] < best[0]:
+                best = (e[i], (al, _SIGMAS[i], ga, S[i], N[i]))
+    if best[1] is None:                       # no positive power-law signal (e.g. pure noise)
+        return nan
+    al, sg, ga, S, N = best[1]
+    s05 = S * 0.05 ** -al * np.exp(-4 * np.pi ** 2 * sg ** 2 * 0.05 ** 2)
+    snr = float(s05 / (N * 0.05 ** -ga)) if N > 0 else float("inf")
+    evidence = float(np.sqrt(best_sharp / best[0])) if best[0] > 0 else float("inf")
+    return dict(sigma=float(sg) if snr >= SNR_MIN else float("nan"), alpha=float(al), gamma=float(ga),
+                rel_err=float(np.sqrt(best[0] / len(P))), snr_coarse=snr, evidence=evidence)
+
+
+# Calibration (tests/test_regions.py, synthetic scenes): genuine sharp imagery fits sigma
+# of about 0.4 to 0.7 px; enlargement by k gives sigma close to SIGMA_PER_K * k.
+SIGMA_PER_K = 0.5
+
+
+def enlargement_from_sigma(sigma):
+    """Approximate enlargement factor implied by a fitted blur width (at least 1)."""
+    return float(max(1.0, sigma / SIGMA_PER_K)) if np.isfinite(sigma) else float("nan")

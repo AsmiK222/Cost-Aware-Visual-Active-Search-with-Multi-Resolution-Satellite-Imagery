@@ -242,3 +242,11 @@ def test_grid_wrapper(cfg_path):
         env.reset()
         bad = np.flatnonzero(~env.action_masks())[0]
         env.step(bad)
+
+
+def test_several_splits_pooled(cfg_path):
+    a = SearchEnv(cfg_path, split="test")
+    b = SearchEnv(cfg_path, split="test_crossdata")
+    both = SearchEnv(cfg_path, split=["test", "test_crossdata"])
+    assert set(both.region_ids) == set(a.region_ids) | set(b.region_ids)
+    assert both.split == "test+test_crossdata"

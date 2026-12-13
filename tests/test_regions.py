@@ -109,3 +109,41 @@ def test_frac_black_and_mostly_black_tile():
 def test_region_key_round_trip():
     assert tl.region_key("xview_123_v0_r0_c0") == ("xview", "xview/123.tif")
     assert tl.region_key("dota_P1387_v0_r0_c12") == ("dota", "dota/P1387")
+
+
+# ------------------------------------------------------------------ enlargement estimate (rule v3, measure B)
+def _natural(n=768, seed=1):
+    rng = np.random.default_rng(seed)
+    fy, fx = np.fft.fftfreq(n)[:, None], np.fft.fftfreq(n)[None, :]
+    r = np.sqrt(fx ** 2 + fy ** 2)
+    r[0, 0] = 1
+    g = np.real(np.fft.ifft2((rng.normal(size=(n, n)) + 1j * rng.normal(size=(n, n))) / r))
+    g = (g - g.mean()) / g.std() * 25 + 110 + rng.normal(0, 2, (n, n))
+    return Image.fromarray(np.stack([g] * 3, -1).clip(0, 255).astype(np.uint8))
+
+
+def _k(img):
+    n = img.width
+    psd = np.nanmean([tl.radial_psd(img.crop((x, y, x + 256, y + 256)))
+                      for x in range(0, n, 256) for y in range(0, n, 256)], axis=0)
+    return tl.enlargement_from_sigma(tl.blur_fit(psd)["sigma"])
+
+
+def test_enlargement_sharp_vs_enlarged():
+    img = _natural()
+    up3 = img.resize((256, 256), Image.Resampling.BOX).resize((768, 768), Image.Resampling.BICUBIC)
+    assert _k(img) < 2.0
+    assert _k(up3) >= 2.0
+
+
+def test_enlargement_cannot_judge_pure_noise():
+    rng = np.random.default_rng(0)
+    g = np.full((768, 768), 60.0) + rng.normal(0, 2, (768, 768))
+    img = Image.fromarray(np.stack([g] * 3, -1).clip(0, 255).astype(np.uint8))
+    assert np.isnan(_k(img))
+
+
+def test_radial_psd_ignores_tiles_with_black():
+    a = np.asarray(_natural(256)).copy()
+    a[:4] = 0
+    assert np.isnan(tl.radial_psd(Image.fromarray(a))).all()

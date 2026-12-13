@@ -40,7 +40,7 @@ variants=None, augment=False, processed_dir=None, region_ids=None)`
 
 | Argument | Meaning |
 |---|---|
-| `split` | `train`, `val`, `test` or `test_crossdata` (DOTA) |
+| `split` | `train`, `val`, `test`, `test_crossdata` (DOTA primary), `test_crossdata_excluded` (DOTA removed by the blur rule; sensitivity only), or a list of splits to pool |
 | `scorer` | a TileScorer; default is the Stage 1 stub |
 | `test_fold` | which fold is `test` (default `folds.test_fold` in the config). `val` = next fold, `train` = the other three. **Interpretation:** the split is recomputed from the `fold` column, so CV rotation needs no rebuild. |
 | `variants` | include shifted-grid augmentation regions. Default: on for `train` only. Never use them for evaluation. |

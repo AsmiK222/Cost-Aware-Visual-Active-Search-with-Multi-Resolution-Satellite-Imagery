@@ -26,5 +26,5 @@ motion_jpeg:
   noise_signal_coeff: 0.05
 
 strengths: [1.0, 1.5, 2.0]
-source: "literature defaults (not fitted); see DATA.md"
-version_hash: null
+source: "chosen defaults, not fitted to any real sensor; rationale in docs/DATA.md section 7"
+version_hash: 339ea74e0858

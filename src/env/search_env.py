@@ -57,7 +57,8 @@ class SearchEnv(gym.Env):
     def __init__(self, config_path="configs/default.yaml", split="train", scorer=None, strength=1.0, *,
                  test_fold=None, variants=None, augment=False, processed_dir=None, region_ids=None):
         """
-        split      : 'train', 'val', 'test' or 'test_crossdata' (DOTA).
+        split      : 'train', 'val', 'test', 'test_crossdata' (DOTA primary), 'test_crossdata_excluded'
+                     (DOTA images removed by the blur rule), or a list of these.
         scorer     : TileScorer; defaults to the Stage 1 stub.
         strength   : degradation strength, passed through for logging (the stub ignores it).
         test_fold  : which fold is 'test' (default from config). val = the next fold.
@@ -74,23 +75,25 @@ class SearchEnv(gym.Env):
         k = int(self.cfg.get("folds", {}).get("k", 5))
         self.test_fold = int(self.cfg.get("folds", {}).get("test_fold", 0) if test_fold is None else test_fold)
         if variants is None:
-            variants = split == "train"
+            variants = split == "train" or (not isinstance(split, str) and list(split) == ["train"])
 
         proc = pathlib.Path(processed_dir or self.cfg["paths"]["processed"])
         R = pd.read_parquet(proc / "regions.parquet")
         T = pd.read_parquet(proc / "tiles.parquet", columns=["region_id", "tile_id", "y_present", "y_count"])
 
         if "fold" in R.columns:  # recompute split so the CV test fold can rotate
-            cross = R["split"] == "test_crossdata"
+            cross = R["split"].astype(str).str.startswith("test_crossdata")
             R.loc[~cross, "split"] = [_split_for(int(f), self.test_fold, k) for f in R.loc[~cross, "fold"]]
         if region_ids is not None:
             R = R[R["region_id"].isin(set(region_ids))]
         else:
-            R = R[R["split"] == split]
+            splits = [split] if isinstance(split, str) else list(split)
+            R = R[R["split"].isin(splits)]
             if not variants and "variant" in R.columns:
                 R = R[R["variant"] == 0]
         if R.empty:
             raise ValueError(f"No regions for split={split!r} (test_fold={self.test_fold}).")
+        self.split = split if isinstance(split, str) else "+".join(split)
 
         T = T[T["region_id"].isin(set(R["region_id"]))].sort_values(["region_id", "tile_id"])
         self.regions = {}
@@ -107,7 +110,8 @@ class SearchEnv(gym.Env):
             assert e - s == n, f"{rid}: {e - s} tiles but grid {m['grid_h']}x{m['grid_w']}"
             self.regions[rid] = dict(grid=(int(m["grid_h"]), int(m["grid_w"])), y=y_all[s:e].copy(),
                                      count=c_all[s:e].copy(),
-                                     source_image=m.get("source_image", rid), dataset=m.get("dataset", ""))
+                                     source_image=m.get("source_image", rid), dataset=m.get("dataset", ""),
+                                     split=m.get("split", ""))
         self.region_ids = sorted(self.regions)
 
         if scorer is None:

@@ -63,7 +63,10 @@ def main():
         images += rl.load_dota(a.dota)[0]
 
     excluded = load_exclusions(a.exclude)
-    kept, dropped = rl.resolve_gsd(images, gsd_max=a.gsd_max, mode=a.mode, exclude=excluded)
+    # With DOTA held out, excluded DOTA images stay in the build as split
+    # 'test_crossdata_excluded' (sensitivity analysis). Any other exclusion drops the image.
+    keep_as_sensitivity = {k for k in excluded if k.startswith("dota/")} if a.design == "dota_heldout" else set()
+    kept, dropped = rl.resolve_gsd(images, gsd_max=a.gsd_max, mode=a.mode, exclude=excluded - keep_as_sensitivity)
     rule = rl.RELAXED if a.rule == "relaxed" else rl.STRICT
     regs, tiles = rl.build_regions(kept, tile=a.tile, grid=a.grid, rule=rule, offsets=OFFSETS[a.offsets])
     # every kept xView image gets a fold (scorer training may use images without regions)
@@ -77,15 +80,18 @@ def main():
         raise SystemExit("No regions qualified. Check paths, vessel ids and rules.")
     R["fold"] = R["source_image"].map(fold_of).astype(int)
     R["split"] = [rl.split_for(f, a.test_fold, a.folds) for f in R["fold"]]
+    R["excluded"] = R["source_image"].isin(excluded)
     if a.design == "dota_heldout":
         # S2: DOTA is never used for training, validation or tuning; folds rotate over xView only.
         R.loc[R["dataset"] == "dota", "split"] = "test_crossdata"
+        R.loc[(R["dataset"] == "dota") & R["excluded"], "split"] = "test_crossdata_excluded"
     T = pd.DataFrame(tiles)
 
     kept_keys = {im.key for im, _, _ in kept}
     I = pd.DataFrame([dict(source_image=im.key, dataset=im.dataset, file=im.file, source=im.source or "unknown",
                            gsd=im.gsd, height=im.height, width=im.width, n_targets=len(im.centres),
-                           kept=im.key in kept_keys, fold=fold_of.get(im.key)) for im in images])
+                           kept=im.key in kept_keys, excluded=im.key in excluded,
+                           fold=fold_of.get(im.key)) for im in images])
 
     # integrity checks
     assert R.groupby("source_image")["fold"].nunique().max() == 1, "an image is in two folds"

@@ -120,6 +120,32 @@ black-bordered scenes, so flags are reviewed by eye, not applied automatically.
 - xView flags (23 images) are mostly dark water, haze (2505) or black borders (1928, 1938,
   1472, 2468). xView is not filtered for blur.
 
+**Blur exclusion, final (rule v3, CHANGELOG 2026-12-13 (g)).** The by-eye lists above are
+superseded. A DOTA image is excluded if both the detail score (A) and the spectral
+enlargement estimate (B, k >= 2) flag it: P2729, P1428, P2283, P1427, P1429, P1426, P2282,
+P2285. Their regions stay in the tables as split `test_crossdata_excluded`, and every DOTA
+result is reported on 44 images (primary) and on all 52 (sensitivity).
+
+| | value |
+|---|---|
+| DOTA images, B estimated / NaN | 52 / 0 (xView check: 30 / 0) |
+| Ships in regions lost | 548 of 6,403 (8.6 %); target tiles 148 of 753 |
+| Loss by ship length | <10 m 24/2,599 (0.9 %); 10-20 m 269/3,154 (8.5 %); 20-50 m 242/538 (45.0 %); >=50 m 13/112 (11.6 %) |
+| Loss by DOTA 'difficult' flag | not difficult 496/6,284 (7.9 %); difficult 52/119 (43.7 %) |
+| Loss by imagery source | all ships in regions are GoogleEarth: 548/6,403 (8.6 %) |
+| xView check on measure B (30 images) | median k 1.00, max 2.10, 3 % at k >= 2 |
+
+Detail in `results/stage1/blur_loss.csv` (tables) and `blur_loss_ships.csv` (one row per ship).
+
+**What the exclusion changes.** The loss is not uniform. Excluded images hold 45 % of the
+20-50 m ships (spread over all 8 images: P2729 83, the P1426-P1429 batch 92 together, the
+marinas P2282, P2283, P2285 67 together), so the primary 44-image set has
+fewer mid-size boats (5.1 % of ships instead of 8.4 %) and is weighted further towards
+small boats. This is why every DOTA table also reports all 52 images. Supporting evidence
+that the excluded images really are degraded: DOTA's own annotators marked 9.5 % of their
+ships 'difficult' (52 of 548) against 1.1 % in the kept images (67 of 5,855), a judgement
+made independently of both measures (dense packing can also cause the flag).
+
 ## 6. Resolution check
 
 `results/stage1/resolution_sheet_x4x8_seed1.png` (plain area downsampling, before the
@@ -128,13 +154,32 @@ small isolated boats almost disappear at LR on xView (2.4 m). Tier factors 4 and
 With native tiers DOTA's LR is 0.8 to 3.3 m (median about 1.4 m), finer than xView's 2.4 m,
 so the DOTA test is easier at LR. See CHANGELOG for the fixed-resolution-tier option.
 
-## 7. Degradation (week 4)
+## 7. Degradation (week 4): how MR and LR are simulated, and where the numbers come from
 
-MR and LR tiles are simulated with `src/data/degrade.py` from the HR tiles, using
-literature default parameters (not fitted on real image pairs). Visual check:
-`results/stage1/degradation_grid_{native,fixed}_seed1.png`. Cache:
-`data/processed/degraded/`. Novelty check and the visual active search protocol summary:
-`docs/GATE0.md`.
+All MR (1.2 m) and LR (2.4 m) imagery is **simulated** from the 0.3 m HR tiles by
+`src/data/degrade.py`. The parameters are **chosen defaults, not fitted to any real sensor**.
+The execution plan intended to fit them on WorldStrat SPOT/Sentinel-2 pairs; that was dropped
+because the dataset was not downloaded and a fit at 1.5 m / 10 m would transfer only
+approximately to 0.3 m imagery. Every result must therefore be read as "under this simulated
+sensor", and the write-up must say so.
+
+| Step | Parameter (configs/degradation.yaml) | Value | Why this value |
+|---|---|---|---|
+| Optical blur before resampling | `blur_ratio`: Gaussian sigma = strength x 1.0 x 0.5 x factor (HR px) | MR sigma 2 px, LR 4 px at strength 1 | Common simulation heuristic: blur with sigma about half the new pixel size so the coarse image is not aliased. Not measured. |
+| Pixel integration | area (box) resampling | factor 4 (MR), 8 (LR) | A coarse pixel averages the ground it covers. |
+| Scene radiometric shift | `gain_range`, `bias_range` | gain 0.95 to 1.05, bias -5 to +5 grey levels, one draw per scene | Different acquisitions differ in brightness and contrast; shared by all tiles of a region. Size chosen, not measured. |
+| Sensor noise | variance = strength^2 x (4 + 0.05 x signal) | about 2 grey levels in dark areas, 3 at mid-grey | Plausible size for 8-bit products, signal-dependent like photon noise. Chosen, not measured. |
+| Shift-test family | `motion_jpeg` | motion blur 0.75 x factor px, JPEG quality 40 to 70 | Deliberately different artefacts, used only for robustness tests. |
+| Strengths | `strengths` | 1.0 (default), 1.5, 2.0 | Robustness tests: blur and noise scale with strength. |
+
+**What this means for claims:** comparisons between methods under the same simulation are
+fair; absolute numbers (how well LR finds vessels) depend on these choices. The strength 1.5
+and 2.0 runs and the motion+JPEG family show how sensitive conclusions are to them. Fitting
+on real image pairs remains possible later and would change only `blur_ratio` and the noise
+terms. With the common 0.3 m grid both datasets use exactly the same degradation.
+
+Visual check: `results/stage1/degradation_grid_*.png`. Cache: `data/processed/degraded/`.
+Novelty check and the visual active search protocol: `docs/GATE0.md`.
 
 ## 8. Files
 
