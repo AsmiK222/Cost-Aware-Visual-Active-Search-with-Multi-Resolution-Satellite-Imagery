@@ -17,6 +17,9 @@ model is trained, and must not be revisited after results are seen.
 2. MR/LR cache built: `data/processed/degraded/native_gaussian_s1.0/`, 30,096 tiles
    (15,048 HR tiles x MR, LR), all 144 canonical regions including the 8 excluded DOTA
    images (needed for the 52-image sensitivity results).
+   Shift-test caches built with the same frozen parameters, 30,096 tiles each:
+   `native_gaussian_s1.5`, `native_gaussian_s2.0`, `native_motion_jpeg_s1.0`,
+   `native_motion_jpeg_s1.5`, `native_motion_jpeg_s2.0` (six caches in total).
 3. Build state: geometry_id 4ab751b14035; source images per split: xView train 54 / val 18 /
    test 18 (fold 0 view; 5-fold CV rotates these), DOTA test_crossdata 44 (46 regions) /
    test_crossdata_excluded 8; 52 tests pass.
