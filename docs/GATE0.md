@@ -2,9 +2,8 @@
 
 Searched 11 December 2026 by P1, and again on 13 December 2026, with web search over arXiv,
 CVF, AAMAS, NSF-PAR and related pages. The second search found two more relevant papers
-(CrossSO and EvoSearch, both from Wuhan University; added to the table below). **Limitation:**
-Google Scholar's "Cited by" list still has to be opened by hand in a browser for the WACV paper
-and for GeoDIVE (to-do: P1, before the write-up; record the date and anything new here).
+(CrossSO and EvoSearch, both from Wuhan University; added to the table below). The
+Google Scholar "Cited by" check was then done by hand (see "Citation check" below).
 
 ## Verdict: passes with caveats
 
@@ -41,13 +40,29 @@ The 13 December search narrowed the gap: EvoSearch already does sequential geosp
 with an LR overview and costed HR patches. As far as the paper describes, it has no intermediate
 paid tier, no reward for finding many targets under a hard imagery budget and no explicit
 value-of-information module. The write-up should name EvoSearch and CrossSO next to GeoDIVE in the introduction.
-The Google Scholar "Cited by" list has still not been checked by hand.
+The Google Scholar "Cited by" check (13 December 2026) found nothing closer.
 
 **Action for the write-up:** add GeoDIVE and Cost-Aware Diffusion Active Search to the
 related-work table (columns: sequential, budgeted, multi-resolution, learned, spatial,
 visual). GeoDIVE's "learned optimistic value below each tile" is conceptually close to our
 VOI module; the difference is what is being paid for (compute versus imagery) and that we
 learn a policy with RL over a fused multi-fidelity belief.
+
+## Citation check (Google Scholar, by hand, 13 December 2026)
+
+- **WACV VAS paper:** cited by 16 (including duplicate versions). All read by title and
+  abstract; **none** chooses image resolution per location with a cost.
+- **GeoDIVE:** no citations yet.
+
+| Citing paper | Verdict | Note |
+|---|---|---|
+| Visual-Language Active Search for wide-area RS imagery (Xu et al., Pattern Recognition 2026) | mention | VAS guided by language; follows the VAS setting (one resolution, no imagery cost) |
+| Partially-supervised RL for VAS (Sarkar et al., NeurIPS 2023) | mention | VAS follow-up, one resolution |
+| Active target discovery under uninformative priors (Sarkar, Ji, Vorobeychik, NeurIPS 2025) | mention | budgeted target discovery incl. remote sensing; no resolution tiers, not RL |
+| Online feedback efficient active target discovery, DiffATD (Sarkar, Ji, Vorobeychik, NeurIPS 2025) | mention | budgeted sampling with a learned reward model; no resolution tiers |
+| Amortized nonmyopic active search via deep imitation learning (Nguyen, Sarkar, Garnett, 2024) | mention | learned (imitation) policy for active search; non-visual; relevant to our multifidelity active-search baseline |
+| DiffVAS (AAMAS 2026), GeoDIVE (2026), Active geospatial search (AAAI 2025) | already in the table above | |
+| GOMAA-Geo (NeurIPS 2024), Search-TTA (2025), eviction outreach (AAMAS 2024), PFAS meta-learning (2026), street-image keywords (2025), visual SLAM (2026) | not relevant | geo-localisation, robot search, non-imagery or unrelated |
 
 ## Visual active search (WACV 2024) protocol, for the week 5 reproduction check
 
