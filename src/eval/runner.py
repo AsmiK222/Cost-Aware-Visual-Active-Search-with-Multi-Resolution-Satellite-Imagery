@@ -12,6 +12,7 @@ Usage (from the project folder):
   python -m src.eval.runner --policy lr_greedy --split val
   python -m src.eval.runner --policy oracle --split val
   python -m src.eval.runner --policy random --split test_crossdata --log-episodes 3
+  python -m src.eval.runner --policy random --split test_crossdata test_crossdata_excluded   # all DOTA (sensitivity)
 """
 import argparse
 import json
@@ -119,7 +120,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/default.yaml")
     ap.add_argument("--policy", choices=sorted(POLICIES), default="random")
-    ap.add_argument("--split", default="val")
+    ap.add_argument("--split", nargs="+", default=["val"], help="one or more splits; several are pooled")
     ap.add_argument("--test-fold", type=int, default=None)
     ap.add_argument("--budgets", type=float, nargs="*", default=None)
     ap.add_argument("--seeds", type=int, nargs="*", default=None)
@@ -130,11 +131,12 @@ def main():
     a = ap.parse_args()
 
     cfg = load_config(a.config)
-    env = SearchEnv(a.config, split=a.split, test_fold=a.test_fold, variants=False, augment=False)
+    split = a.split[0] if len(a.split) == 1 else a.split
+    env = SearchEnv(a.config, split=split, test_fold=a.test_fold, variants=False, augment=False)
     budgets = a.budgets or cfg["budget_fractions"]
     seeds = a.seeds if a.seeds is not None else cfg["seeds"]
     regions = env.region_ids[: a.max_regions] if a.max_regions else env.region_ids
-    exp = a.experiment or f"{a.split}_fold{env.test_fold}"
+    exp = a.experiment or f"{env.split}_fold{env.test_fold}"
     out = pathlib.Path(cfg["paths"]["results"]) / a.stage / exp
     out.mkdir(parents=True, exist_ok=True)
 
@@ -148,7 +150,7 @@ def main():
                 n_logged += bool(log_root)
                 m, curve = run_episode(env, pol, NaiveBelief(), rid, b, seed, log_root, a.policy)
                 rows.append(dict(region_id=rid, budget_fraction=b, seed=seed, **m,
-                                 dataset=reg["dataset"], source_image=reg["source_image"]))
+                                 dataset=reg["dataset"], source_image=reg["source_image"], split=reg["split"]))
                 curves.append((b, curve))
     df = pd.DataFrame(rows)
     cols = ["region_id", "budget_fraction", "seed", "spent", "found", "ausc", "cost_per_target", "upgrade_precision"]
@@ -161,13 +163,14 @@ def main():
         cdf += [dict(budget_fraction=b, spend_fraction=float(g), found_frac=float(v)) for g, v in zip(SPEND_GRID, mean)]
     pd.DataFrame(cdf).to_csv(out / f"{a.policy}_curves.csv", index=False)
 
-    summary = {"policy": a.policy, "split": a.split, "test_fold": env.test_fold, "budgets": budgets, "seeds": seeds,
+    summary = {"policy": a.policy, "split": env.split, "test_fold": env.test_fold, "budgets": budgets, "seeds": seeds,
                "by_budget": summarize(df), "by_dataset_budget": summarize(df, ("dataset", "budget_fraction")),
+               "by_split_budget": summarize(df, ("split", "budget_fraction")),
                "ci_note": "95% bootstrap over source images"}
     (out / f"{a.policy}_summary.json").write_text(json.dumps(summary, indent=2))
     png = plot_folder(out)
 
-    print(f"{a.policy} on {a.split} (test fold {env.test_fold}): {len(df)} episodes, {len(regions)} regions, "
+    print(f"{a.policy} on {env.split} (test fold {env.test_fold}): {len(df)} episodes, {len(regions)} regions, "
           f"{time.time() - t0:.1f} s")
     for b, row in summary["by_budget"].items():
         au = row["ausc"]

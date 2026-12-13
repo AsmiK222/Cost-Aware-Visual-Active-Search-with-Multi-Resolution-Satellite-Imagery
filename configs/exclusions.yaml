@@ -1,0 +1,14 @@
+rule: 'DOTA image excluded if v3: detail score below 0.25 x DOTA median (0.0827) AND
+  enlargement estimate k >= 2.0 (scripts/blur_rule.py --rule v3)'
+threshold_detail: 0.082652
+k_min: 2.0
+date: '2026-12-13'
+dota_blur:
+- dota/P1426
+- dota/P1427
+- dota/P1428
+- dota/P1429
+- dota/P2282
+- dota/P2283
+- dota/P2285
+- dota/P2729

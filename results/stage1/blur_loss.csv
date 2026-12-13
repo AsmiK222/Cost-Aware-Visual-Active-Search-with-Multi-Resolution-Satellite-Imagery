@@ -1,0 +1,8 @@
+group,total,lost,lost_pct,breakdown
+<10 m,2599,24,0.9,length_bin
+10-20 m,3154,269,8.5,length_bin
+20-50 m,538,242,45.0,length_bin
+>=50 m,112,13,11.6,length_bin
+0,6284,496,7.9,difficult
+1,119,52,43.7,difficult
+GoogleEarth,6403,548,8.6,source

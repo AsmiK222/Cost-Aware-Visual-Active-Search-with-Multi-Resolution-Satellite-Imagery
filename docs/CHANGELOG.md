@@ -6,6 +6,100 @@ model is trained, and must not be revisited after results are seen.
 
 ---
 
+## 2026-12-13 (h): M1 data freeze
+
+**Status:** done (P1).
+
+1. Degradation parameters frozen: `configs/degradation.yaml` version_hash **339ea74e0858**
+   (tier_mode native; on the common 0.3 m grid every region has the same tiers, HR 0.3 m /
+   MR 1.2 m / LR 2.4 m). Values and rationale: DATA.md section 7 ("chosen defaults, not
+   fitted"). Any change needs a new entry and a refreeze; `load_params` refuses a mismatch.
+2. MR/LR cache built: `data/processed/degraded/native_gaussian_s1.0/`, 30,096 tiles
+   (15,048 HR tiles x MR, LR), all 144 canonical regions including the 8 excluded DOTA
+   images (needed for the 52-image sensitivity results).
+3. Build state: geometry_id 4ab751b14035; source images per split: xView train 54 / val 18 /
+   test 18 (fold 0 view; 5-fold CV rotates these), DOTA test_crossdata 44 (46 regions) /
+   test_crossdata_excluded 8; 52 tests pass.
+
+---
+
+## 2026-12-13 (g): blur rule v3 approved; exclusions written [pre-registered]
+
+**Status:** approved by P2 (2026-12-13), no threshold changes.
+
+1. **Rule:** v3 as in entry (f): exclude a DOTA image if A (detail score < 0.25 x DOTA median)
+   AND B (enlargement estimate k >= 2.0, i.e. sigma >= 1.0 px). Excluded: P2729, P1428, P2283,
+   P1427, P1429, P1426, P2282, P2285 (548 of 6,403 ships in regions, 8.6 %; 148 of 753 target
+   tiles). Written to `configs/exclusions.yaml` (key `dota_blur`).
+2. **Reporting:** every DOTA table shows both the primary set (44 images / 46 regions, split
+   `test_crossdata`) and all 52 images / 54 regions (`test_crossdata` + `test_crossdata_excluded`).
+3. **When the thresholds were set (provenance):**
+   - B's threshold k >= 2.0 was set in entry (f) from synthetic scenes only (2x enlargement fits
+     sigma 0.8-0.9, 3x-4x fit 1.25-2.0, crisp scenes <= 0.7) and was in the code before measure B
+     was first run on real DOTA tiles. The estimator fixes (black-free tiles only, alpha 1.0-3.2,
+     flat noise floor, SNR guard) were also made on synthetic scenes. Neither has changed since.
+   - A's factor 0.25 x median was set in entry (e) after rule v1's DOTA flags were seen (v1
+     over-flagged), as recorded there. That is a data-quality choice made from image
+     statistics, not from any model result.
+   - No model has been trained or evaluated on DOTA at any point.
+4. **Disputed by eye:** P2 first read P2283, P2282 and P2729 as crisp. The pixel-scale zoom
+   sheet (`results/stage1/blur_zoom_dota.png`) shows no single-pixel detail in them, ranking
+   them between P2601 (kept) and P1427 (enlarged), as both measures do. Kept excluded under
+   the rule; the 52-image results cover the doubt.
+5. **Near misses (kept):** P2601 (A flagged, k = 1.9 just below B's threshold), P1386
+   (k = 2.1, B only), P2709 and P1389 (A only, k = 1.7).
+6. **NaN count:** 0 of 52 DOTA images (and 0 of the 30 xView check images); B estimated
+   sigma for every image, so no image escaped the rule through the SNR guard.
+7. **Ship loss:** DOTA v1.0 has one vessel class: ship 548 of 6,403 (8.6 %). By length the
+   loss is uneven: 20-50 m ships lose 45 %, <10 m lose 0.9 % (DATA.md section 5). Accepted
+   as is (the rule is pre-registered); the 52-image results are the check on it.
+   Source: `scripts/blur_loss_report.py`, `results/stage1/blur_loss.csv`.
+
+---
+
+## 2026-12-13 (f): P2's response: blur rule v3, sensitivity split, DOTA model A, degradation provenance
+
+**Status:** agreed with P2 except the blur rule, which P2 approves after seeing v3 on the real data.
+
+1. **Blur rule v2 not approved.** P2 found on the review sheet that the detail score is partly
+   content: it flagged crisp marinas (P2283, P2282, P2601) and a textured image (P2729) while
+   keeping soft-looking ones (P2704, P2747, P2770).
+2. **Rule v3 (proposed): both measures must agree.**
+   - A: the v2 detail score (below 0.25 x the DOTA median).
+   - B: a content-independent enlargement estimate. Each image's mean power spectrum (tiles with
+     no black pixels) is fitted with *scene power law x Gaussian blur of width sigma + flat
+     noise*; S and N are solved exactly, scene slope limited to natural values (1 to 3.2),
+     log-spaced frequency bins. k = sigma / 0.5; B if k >= 2 (true resolution at least twice as
+     coarse as the 0.3 m pixels). Images with no structure at coarse scales give "cannot judge".
+   - Validation on synthetic scenes (24 cases): all sharp scenes (textured, smooth, JPEG,
+     camera blur, marina) kept; 3x and 4x enlargement and 2 to 4 px blur flagged; 2x kept by
+     design; pure noise "cannot judge". Missed: smooth content enlarged 3x then JPEG + noise.
+   - **Known limit:** when an image's detail sinks into noise early (sparse boats on flat,
+     noisy water), blur and weak detail cannot be told apart from the spectrum. B can then
+     flag a sharp image. The AND rule means B alone never excludes anything.
+   - **Real-data check built in:** the script runs B on genuine xView images and warns if more
+     than 10 % are called enlarged, which would mean B is not reliable on this imagery.
+   - Outputs per image: detail score, sigma, k, blur evidence (diagnostic), ships in regions
+     and in the whole image, target tiles; spectrum plot for every flagged or borderline image.
+3. **Sensitivity analysis on all 52 DOTA images.** Excluded DOTA regions now stay in the build
+   as split `test_crossdata_excluded`. Primary DOTA results use `test_crossdata`; the
+   sensitivity analysis pools both (`runner --split test_crossdata test_crossdata_excluded`),
+   and the summary also reports each split separately. Both are reported in the write-up.
+4. **y_partial >= 0.10 agreed.** P2 masks fragment negatives in scorer training and checks
+   0.25 using `partial_frac`.
+5. **DOTA evaluation model: A is primary.** For each CV fold k, the *whole* pipeline (scorer
+   heads and calibration, belief model, VOI labels and VOI model, ThresholdRule tuning, PPO)
+   is trained and tuned only on fold k's training and validation images. That fold-k
+   pipeline is evaluated end to end on every DOTA region. Reported: the mean over the 5
+   folds, a 95 % bootstrap over DOTA source images, and the spread across folds (min, max,
+   SD). Option B (one model on all xView) is optional and secondary.
+6. **Degradation parameters documented** (DATA.md section 7): chosen defaults, not fitted to
+   any real sensor; the original plan to fit them on WorldStrat was dropped (dataset not
+   downloaded, and the fit would transfer only approximately to 0.3 m). With the common 0.3 m
+   grid, `tier_mode` native and fixed give identical tiles, so that decision is moot.
+
+---
+
 ## 2026-12-12 (e): Blur rule revised (v1 over-flagged), before any model result on DOTA
 
 **Status:** proposed by P1; **needs P2's approval before it is applied.**
