@@ -85,3 +85,41 @@ VAS: N = 30: 4.61/7.49/9.88; N = 48: 4.56/7.45/9.63.
 N = 30, with their grid and cost model, using their released code or a re-implementation
 of the grid. Their policy (VAS) is a stretch goal. Because their main results use distance
 costs, first confirm in their code which cost model the table uses.
+
+
+## Reproduction result: random search, xView small car, N = 30 (13 December 2026)
+
+Script: `scripts/repro_vas_random.py`; outputs in `results/stage1/repro_vas/`. Labels follow the
+released code (small car = type_id 18, 500 px cells, `wv_util.chip_image` rule); cost =
+Manhattan distance between consecutive cells; random search = uniform over unexplored cells;
+ANT = target cells found per image; 200 episodes per image and budget; 95 % CI by bootstrap
+over images; "33 % subsets" = spread over 200 random one-third test sets (the paper's split
+is not published).
+
+| Grid reading | Images | C = 25 (CI) | C = 50 (CI) | C = 75 (CI) |
+|---|---|---|---|---|
+| Paper, Table 1 | not stated | 3.41 | 3.95 | 4.52 |
+| Random 2,500 x 3,000 crop (paper's text), first query free | 455 | **3.41** (3.19-3.62) | 6.46 (6.04-6.85) | 9.52 (8.89-10.10) |
+| Released code (top-left 3,000 x 2,500 of original pixels), first query free | 673 | 3.07 (2.89-3.25) | 5.83 (5.50-6.18) | 8.59 (8.10-9.10) |
+| Released code, first query from a corner | 673 | 2.57 (2.43-2.73) | 5.33 (5.03-5.65) | 8.09 (7.63-8.57) |
+
+**C = 25 reproduces.** With the paper's crop the match is exact (3.41); with the released
+code's labels it is 0.34 lower, inside the spread of random one-third test sets (2.85-3.35
+just reaches it). So our reading of the data, labels, grid and cost model agrees with theirs.
+
+**C = 50 and 75 cannot be reproduced under the stated protocol, and this does not depend on
+our data.** Random search finds about (target cells) x (queries) / 30, and the number of
+queries a distance budget buys depends only on the grid: about 7.6, 14.4 and 21.2 queries for
+C = 25, 50, 75 (5 x 6 grid, first query free). ANT must therefore grow about 2.8x from C = 25 to
+C = 75 (3.0-3.1x for other start rules); our runs give 2.79-3.14x, the paper's random search
+1.33x. We could not find a reading of the paper or code that gives 1.33x. The released code
+has no random-search script, so the cause cannot be checked; the authors could be asked.
+
+**Consequences for us.**
+- Use our own random-search numbers, computed with this script, as the reference for the VAS
+  protocol; quote the paper's C = 50 / 75 random values only with this note.
+- Do not repeat the paper's VAS-over-random gains at C = 50 / 75 as established. Under the
+  stated protocol, random search would reach about 6-6.5 and 8.6-9.5, against VAS 7.49 and 9.88.
+  This is a statement about the published random baseline, not a claim that VAS is weak.
+- The check validates the protocol understanding; our own environment (paid MR/HR tiers,
+  vessels, 256 px tiles) is a different task and is not compared number-for-number with VAS.
